@@ -1,0 +1,4 @@
+library/
+reader_decisions.jsonl
+*.sqlite3
+__pycache__/
