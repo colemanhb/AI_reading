@@ -351,7 +351,7 @@ def chat_reply(reader: SentenceReader, question: str, selected_sentence: str,
     payload = {"model": CHAT_MODEL, "instructions": instructions, "input": messages,
                "tools": tools, "text": structured_format("ebook_chat_response", BOOK_CHAT_OUTPUT_SCHEMA),
                "max_output_tokens": 2500}
-    result = openai_json(OPENAI_RESPONSES_URL, payload, api_key)
+    result = openai_json(OPENAI_RESPONSES_URL, payload, api_key, "reader: answer question")
     # --- Tool-call loop ---------------------------------------------------
     # Each round: if the model requested function calls, run them, append
     # the calls and their outputs to the conversation, and call the model
@@ -365,9 +365,12 @@ def chat_reply(reader: SentenceReader, question: str, selected_sentence: str,
         # output items, including the function_call items, echoed back before
         # the matching function_call_output items.
         messages.extend(result.get("output", []))
+        # Describes this round's tool calls for the charges report.
+        tool_summary = []
         for call in calls:
             # Arguments arrive as a JSON string.
             arguments = json.loads(call.get("arguments", "{}"))
+            tool_summary.append(f"{call.get('name')}({', '.join(str(value) for value in arguments.values())})")
             if call.get("name") == "search_book":
                 query = str(arguments.get("query", ""))[:1000]
                 tool_result = search_book(reader, query, api_key) if query else {
@@ -388,13 +391,15 @@ def chat_reply(reader: SentenceReader, question: str, selected_sentence: str,
         if tool_round == MAX_TOOL_ROUNDS:
             # Out of tool rounds: the model must answer from what it has found.
             payload["tool_choice"] = "none"
-        result = openai_json(OPENAI_RESPONSES_URL, payload, api_key)
+        result = openai_json(OPENAI_RESPONSES_URL, payload, api_key,
+                             f"reader: answer after tool round {tool_round}", "; ".join(tool_summary))
     # --- Parse the structured answer --------------------------------------
     # structured_response_json retries once (with a larger token limit) if
     # the output is cut off or malformed.
     try:
         output = structured_response_json(
-            payload, api_key, {"reply", "clarification_answer", "concepts_to_save", "clarification"}, result)
+            payload, api_key, {"reply", "clarification_answer", "concepts_to_save", "clarification"}, result,
+            "reader: answer question")
     except StructuredOutputError as exc:
         # Still unusable after a retry: show whatever reply came through. Nothing
         # is saved this turn, and a pending clarifying question stays pending.

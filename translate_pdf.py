@@ -31,6 +31,8 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+from charges import CHAT_PRICES, charge_context, record_charge
+
 # OpenAI Responses API endpoint.
 API_URL = "https://api.openai.com/v1/responses"
 # Default translation model (cheap and good enough for prose).
@@ -38,13 +40,10 @@ DEFAULT_MODEL = "gpt-4.1-mini"
 # Maximum characters per translation request. Roughly 1,250 English tokens,
 # which keeps each request (and its output) well within model limits.
 CHUNK_CHARS = 5000
-# Standard API rates, USD per million tokens. Verify/update if OpenAI changes pricing.
-# Each value is (input rate, output rate). Only these models are accepted by
-# --model, since the cost report needs a known rate.
-MODEL_PRICES = {
-    "gpt-4.1-mini": (0.40, 1.60),
-    "gpt-4.1": (2.00, 8.00),
-}
+# Standard API rates, USD per million tokens, taken from the shared price
+# table in charges.py. Each value is (input rate, output rate). Only these
+# models are accepted by --model, since the cost report needs a known rate.
+MODEL_PRICES = {name: (input_rate, output_rate) for name, (input_rate, _, output_rate) in CHAT_PRICES.items()}
 
 
 def api_request(text: str, target: str, key: str, model: str) -> tuple[str, int, int, str]:
@@ -97,6 +96,7 @@ def api_request(text: str, target: str, key: str, model: str) -> tuple[str, int,
     output = "".join(part.get("text", "")
                      for item in result.get("output", []) if item.get("type") == "message"
                      for part in item.get("content", []) if part.get("type") == "output_text").strip()
+    record_charge(result, model, "translate: translate text", f"to {target}, {len(text):,} characters")
     usage = result.get("usage") or {}
     if not output or not usage:
         raise RuntimeError("OpenAI API returned no translation or token usage.")
@@ -235,7 +235,8 @@ def main() -> int:
     try:
         for index, page in enumerate(source_doc):
             original = page.get_text("text").strip()
-            translated, incoming, outgoing, actual_model = translate_text(original, args.target, key, args.model)
+            with charge_context(f"Translate PDF: {pdf_path.name} to {args.target}, page {index + 1}"):
+                translated, incoming, outgoing, actual_model = translate_text(original, args.target, key, args.model)
             input_tokens += incoming
             output_tokens += outgoing
 

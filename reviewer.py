@@ -90,7 +90,8 @@ PART_OF_SPEECH_SCHEMA = {"type": "object", "properties": {
 }, "required": ["part_of_speech"], "additionalProperties": False}
 
 
-def _review(instructions: str, state: dict, name: str, schema: dict, max_tokens: int) -> dict:
+def _review(instructions: str, state: dict, name: str, schema: dict, max_tokens: int,
+            action: str = "", details: str = "") -> dict:
     """Run one structured review call; raises RuntimeError if it cannot be made.
 
     The ``state`` dict is serialized to JSON and sent as the single user
@@ -103,6 +104,8 @@ def _review(instructions: str, state: dict, name: str, schema: dict, max_tokens:
         schema: Strict JSON schema the response must follow.
         max_tokens: ``max_output_tokens`` for the call; kept small because
             the answers are short.
+        action: What the call does, for the charges report.
+        details: Extra context for the charges report row.
 
     Returns:
         The parsed structured output, guaranteed to contain every key in
@@ -126,7 +129,7 @@ def _review(instructions: str, state: dict, name: str, schema: dict, max_tokens:
         "input": [{"role": "user", "content": json.dumps(state, ensure_ascii=False)}],
         "text": structured_format(name, schema),
         "max_output_tokens": max_tokens,
-    }, api_key)
+    }, api_key, action, details)
     return response_output_json(result, set(schema["required"]))
 
 
@@ -155,7 +158,8 @@ def identify_part_of_speech(language: str, word: str, standard_form: str | None,
     try:
         # 50 output tokens is ample for a one-field JSON object.
         choice = _review(PART_OF_SPEECH_INSTRUCTIONS, state, "part_of_speech",
-                         PART_OF_SPEECH_SCHEMA, 50)["part_of_speech"]
+                         PART_OF_SPEECH_SCHEMA, 50, "review: identify part of speech",
+                         f"{language} word {word!r}")["part_of_speech"]
     except Exception as exc:
         print(f"Part-of-speech classification failed: {exc}", file=sys.stderr)
         return "unknown"
@@ -212,7 +216,8 @@ def verify_mastery(language: str, concept_type: str, concept: str,
     }
     try:
         # 300 tokens leaves room for the one-sentence explanation.
-        answer = _review(MASTERY_INSTRUCTIONS, state, "mastery_review", MASTERY_SCHEMA, 300)
+        answer = _review(MASTERY_INSTRUCTIONS, state, "mastery_review", MASTERY_SCHEMA, 300,
+                         "review: check mastery", f"{language} {concept_type} {concept!r}")
     except Exception as exc:
         return False, str(exc), False
     verdict, explanation = answer["demonstrates_mastery"], answer["explanation"]

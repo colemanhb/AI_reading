@@ -431,7 +431,7 @@ def _model_same_sense(language: str, concept: str, meaning: str, question: str,
             "text": structured_format("same_sense", SAME_SENSE_SCHEMA),
             # A short list of integers needs few tokens.
             "max_output_tokens": 100,
-        }, api_key)
+        }, api_key, "study: compare word meanings", f"{language} word {concept!r}")
         ids = response_output_json(result, {"same_sense_ids"})["same_sense_ids"]
     except Exception as exc:  # a failed comparison falls back to exact matches
         print(f"Could not compare meanings of {concept!r}: {exc}", file=sys.stderr)

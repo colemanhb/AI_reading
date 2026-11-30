@@ -27,6 +27,8 @@ import sys
 import urllib.error
 import urllib.request
 
+from charges import record_charge
+
 # Endpoint for the Responses API, used for every chat/agent call in the project.
 OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses"
 
@@ -42,13 +44,17 @@ CHAT_MODEL = os.getenv("OPENAI_CHAT_MODEL", "gpt-4.1-mini")
 EMBEDDING_MODEL = "text-embedding-3-small"
 
 
-def openai_json(url: str, payload: dict, api_key: str) -> dict:
+def openai_json(url: str, payload: dict, api_key: str, action: str = "", details: str = "") -> dict:
     """POST ``payload`` as JSON to an OpenAI endpoint and return the decoded reply.
+
+    Every successful call is recorded in the charges report (``charges.py``).
 
     Args:
         url: Full endpoint URL (e.g. ``OPENAI_RESPONSES_URL``).
         payload: Request body; serialized with ``json.dumps``.
         api_key: OpenAI API key, sent as a Bearer token.
+        action: What this call does, for the charges report.
+        details: Extra context for the charges report row.
 
     Returns:
         The response body parsed as a JSON object.
@@ -64,7 +70,7 @@ def openai_json(url: str, payload: dict, api_key: str) -> dict:
     try:
         # A generous 120 s timeout: long structured responses can take a while.
         with urllib.request.urlopen(request, timeout=120) as response:
-            return json.loads(response.read().decode("utf-8"))
+            result = json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         # OpenAI puts a JSON error description in the body; include a
         # truncated copy so the cause (bad key, quota, bad schema) is visible.
@@ -72,6 +78,8 @@ def openai_json(url: str, payload: dict, api_key: str) -> dict:
         raise RuntimeError(f"OpenAI API returned HTTP {exc.code}: {detail[:700]}") from exc
     except urllib.error.URLError as exc:
         raise RuntimeError(f"Could not reach OpenAI: {exc.reason}") from exc
+    record_charge(result, str(payload.get("model") or ""), action or "unlabeled call", details)
+    return result
 
 
 def response_output_text(result: dict) -> str:
@@ -154,7 +162,7 @@ def response_output_json(result: dict, expected_keys: set[str]) -> dict:
 
 
 def structured_response_json(payload: dict, api_key: str, expected_keys: set[str],
-                             result: dict | None = None) -> dict:
+                             result: dict | None = None, action: str = "", details: str = "") -> dict:
     """Return a Responses API call's structured output, retrying once if it is unusable.
 
     ``result`` is a response already received for ``payload``; without it the
@@ -167,6 +175,9 @@ def structured_response_json(payload: dict, api_key: str, expected_keys: set[str
         api_key: OpenAI API key.
         expected_keys: Exact top-level keys the output object must have.
         result: Optional already-received response for ``payload``.
+        action: What the call does, for the charges report; the retry is
+            recorded as "<action> (retry)".
+        details: Extra context for the charges report row.
 
     Returns:
         The validated JSON object.
@@ -175,7 +186,7 @@ def structured_response_json(payload: dict, api_key: str, expected_keys: set[str
         Logs the first failure to stderr before retrying.
     """
     if result is None:
-        result = openai_json(OPENAI_RESPONSES_URL, payload, api_key)
+        result = openai_json(OPENAI_RESPONSES_URL, payload, api_key, action, details)
     try:
         return response_output_json(result, expected_keys)
     except StructuredOutputError as exc:
@@ -188,7 +199,8 @@ def structured_response_json(payload: dict, api_key: str, expected_keys: set[str
     # on the retry so the model must produce the final JSON answer directly.
     if retry.get("tools"):
         retry["tool_choice"] = "none"
-    return response_output_json(openai_json(OPENAI_RESPONSES_URL, retry, api_key), expected_keys)
+    return response_output_json(openai_json(OPENAI_RESPONSES_URL, retry, api_key, f"{action or 'unlabeled call'} (retry)", details),
+                                expected_keys)
 
 
 def salvage_string_field(text: str, field: str) -> str | None:

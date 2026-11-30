@@ -58,6 +58,7 @@ from vocabulary_database import VocabularyDatabase, database_path_for_language
 from library import (LIBRARY_DIRECTORY, MAX_PDF_UPLOAD_BYTES, PDF_UPLOAD_LANGUAGES, discover_books,
                      reserve_upload_paths)
 from pages import page_html
+from charges import charge_context
 from practice_agent import practice_reply
 from reader_agent import chat_reply, resolve_clarification
 from study import PRACTICE_LANGUAGES, study_items
@@ -326,8 +327,9 @@ def main() -> int:
                     # Broad except: any failure in the agent (network, API
                     # error, bad model output) becomes a 502 with its message
                     # instead of crashing the request thread.
-                    result = practice_reply(language, question.strip(),
-                                            history if isinstance(history, list) else [], api_key)
+                    with charge_context(f"Practice message ({language}): {question.strip()}"):
+                        result = practice_reply(language, question.strip(),
+                                                history if isinstance(history, list) else [], api_key)
                 except Exception as exc:
                     print(f"Language chat request failed: {exc}", file=sys.stderr)
                     self.send_json(502, {"error": str(exc)})
@@ -387,7 +389,9 @@ def main() -> int:
                 try:
                     # Cap the selected text at 5000 characters so a huge
                     # selection cannot blow up the prompt size/cost.
-                    result = chat_reply(reader, question.strip(), selected[:5000], history, api_key)
+                    title = (reader.metadata or {}).get("title") or reader.jsonl_path.stem
+                    with charge_context(f"Reader question ({title}): {question.strip()}"):
+                        result = chat_reply(reader, question.strip(), selected[:5000], history, api_key)
                 except Exception as exc:
                     print(f"Chat request failed: {exc}", file=sys.stderr)
                     self.send_json(502, {"error": str(exc)})
@@ -408,7 +412,8 @@ def main() -> int:
                     self.send_json(400, {"error": "Invalid clarification answer."})
                     return
                 try:
-                    resolved = resolve_clarification(option, clarification_id=clarification_id, how="clicked")
+                    with charge_context(f"Clarifying-question answer: option {option}"):
+                        resolved = resolve_clarification(option, clarification_id=clarification_id, how="clicked")
                 except Exception as exc:
                     print(f"Saving a clarification answer failed: {exc}", file=sys.stderr)
                     self.send_json(502, {"error": str(exc)})

@@ -51,6 +51,8 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable
 
+from charges import charge_context, record_charge
+
 pymupdf: Any = None  # Loaded after argparse so --help works without installed dependencies.
 
 # OCR.space endpoint; despite the "image" in the path it also accepts PDFs.
@@ -313,6 +315,7 @@ def infer_book_metadata(doc: Any, text: str, pdf_path: Path, model: str,
     result = request_json(OPENAI_URL, json.dumps(payload).encode(), {
         "Authorization": f"Bearer {api_key}", "Content-Type": "application/json",
     })
+    record_charge(result, model, "PDF import: identify title, author, language", pdf_path.name)
     parsed = json.loads(response_text(result))
     guesses: list[str | None] = []
     confidence = parsed.get("confidence") or {}
@@ -385,6 +388,7 @@ def infer_difficulty(text: str, language: str, model: str, api_key: str) -> tupl
     result = request_json(OPENAI_URL, json.dumps(payload).encode(), {
         "Authorization": f"Bearer {api_key}", "Content-Type": "application/json",
     })
+    record_charge(result, model, "PDF import: rate difficulty", language)
     parsed = json.loads(response_text(result))
     difficulty = str(parsed.get("difficulty", "")).lower()
     if difficulty not in {"easy", "medium", "hard"}:
@@ -810,7 +814,8 @@ def convert_pdf(pdf_path: Path, out_path: Path, *, model: str = "gpt-4o-mini",
     load_pymupdf()
     doc = pymupdf.open(pdf_path)
     try:
-        return _convert_document(doc, pdf_path, out_path, model, ocr_language, choose, get_key)
+        with charge_context(f"PDF import: {pdf_path.name}"):
+            return _convert_document(doc, pdf_path, out_path, model, ocr_language, choose, get_key)
     finally:
         doc.close()
 

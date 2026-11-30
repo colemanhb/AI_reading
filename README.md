@@ -2,6 +2,12 @@
 
 This project is a language-learning reader that presents books a sentence at a time. Learners can ask for help with vocabulary and grammar, then practice those items in conversation. See [SPEC.md](SPEC.md) for the full project description.
 
+## API charges report
+
+Every OpenAI API call the project makes is recorded as a row in `charges.csv` in the project folder (set `CHARGES_CSV` to use another path). Open it in Excel, Numbers, or Google Sheets. Each row shows when the call happened, the learner action that triggered it (for example `Reader question (Book title): ...`), what the call did (for example `reader: answer after tool round 1` or `review: check mastery`), extra details, the model, input, cached-input, and output tokens, and the cost in USD. Rows that share a `triggered_by` value add up to the total cost of that action.
+
+Prices are set in `CHAT_PRICES` and `EMBEDDING_PRICES` at the top of `charges.py` (USD per 1 million tokens). A model with no configured price is still recorded, with a blank cost. `charges.csv` is git-ignored because it contains learners' questions.
+
 ## Translate a PDF
 
 `translate_pdf.py` extracts selectable text from an English PDF, translates it with the OpenAI Responses API, and writes a text-based PDF plus a token-based cost report beside the source. It preserves page order and source page dimensions, but not the original graphics or layout. Scanned PDFs need OCR before translation.

@@ -163,7 +163,8 @@ def book_embedding_index(reader: SentenceReader, api_key: str) -> list[dict]:
         batch = passages[start:start + 64]
         result = openai_json(OPENAI_EMBEDDINGS_URL, {
             "model": EMBEDDING_MODEL, "input": [item["text"] for item in batch],
-        }, api_key)
+        }, api_key, "search: index book for search",
+            f"{path.name}, passages {start + 1}-{start + len(batch)} of {len(passages)}")
         # The API returns one {"embedding": [...]} object per input, in input
         # order, under "data"; attach each vector to its passage in place.
         # (If fewer vectors came back, zip silently leaves the extra passages
@@ -213,7 +214,7 @@ def search_book(reader: SentenceReader, query: str, api_key: str) -> dict:
     passages = book_embedding_index(reader, api_key)
     result = openai_json(OPENAI_EMBEDDINGS_URL, {
         "model": EMBEDDING_MODEL, "input": query,
-    }, api_key)
+    }, api_key, "search: embed search query", query)
     query_vector = result["data"][0]["embedding"]
     # Cosine similarity = dot(q, v) / (|q| * |v|). OpenAI embeddings are
     # already unit-length, but normalizing explicitly keeps this correct for

@@ -26,6 +26,7 @@ Per-turn flow (``practice_reply``):
 """
 from __future__ import annotations
 
+import contextvars
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -265,7 +266,7 @@ def practice_reply(language: str, question: str, history: list[dict], api_key: s
         "max_output_tokens": 2000,
     }
     try:
-        output = structured_response_json(payload, api_key, OUTPUT_KEYS)
+        output = structured_response_json(payload, api_key, OUTPUT_KEYS, action="practice: reply")
     except StructuredOutputError as exc:
         # Still unusable after a retry: show whatever reply came through and
         # skip this turn's study-list changes rather than failing the chat.
@@ -316,8 +317,11 @@ def practice_reply(language: str, question: str, history: list[dict], api_key: s
     # pool.map preserves order, so verdicts line up with ``known``.
     verdicts = []
     if known:
+        # Each worker runs in a copy of this thread's context, so its charges
+        # are labeled with this practice message (see charges.charge_context).
+        contexts = [contextvars.copy_context() for _ in known]
         with ThreadPoolExecutor(max_workers=len(known)) as pool:
-            verdicts = list(pool.map(verify, known))
+            verdicts = list(pool.map(lambda context, pair: context.run(verify, pair), contexts, known))
 
     mastered, confirmations, retries = [], [], []
     for (check, entry), (verified, detail, judged) in zip(known, verdicts):
