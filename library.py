@@ -49,7 +49,30 @@ PDF_UPLOAD_LANGUAGES = {"Spanish": "spa", "Portuguese": "por", "French": "fre",
 _UPLOAD_NAME_LOCK = threading.Lock()
 
 
-def discover_books(root: Path) -> list[tuple[Path, str, str]]:
+# A library entry: (path, title, author, language, difficulty). ``language``
+# is the metadata's raw value ("es", "Spanish", ...) and ``difficulty`` is
+# "easy", "medium" or "hard"; either is "" when the metadata lacks it.
+BookEntry = tuple[Path, str, str, str, str]
+
+
+def book_entry(path: Path, metadata: dict) -> BookEntry:
+    """Build a library entry from a book's metadata record.
+
+    Args:
+        path: The book's JSONL file.
+        metadata: Its first-line ``{"record_type": "book", ...}`` record.
+
+    Returns:
+        ``(path, title, author, language, difficulty)``; title falls back to
+        the file stem, the others to "". Unknown difficulties become "".
+    """
+    difficulty = str(metadata.get("difficulty") or "").strip().lower()
+    return (path, str(metadata.get("title") or path.stem), str(metadata.get("author") or ""),
+            str(metadata.get("language") or "").strip(),
+            difficulty if difficulty in {"easy", "medium", "hard"} else "")
+
+
+def discover_books(root: Path) -> list[BookEntry]:
     """Find every readable book JSONL file under ``root``.
 
     Walks ``root`` recursively for ``*.jsonl`` files and keeps only those whose
@@ -62,9 +85,8 @@ def discover_books(root: Path) -> list[tuple[Path, str, str]]:
             must exist; ``Path.rglob`` on a missing directory yields nothing.
 
     Returns:
-        A list of ``(path, title, author)`` tuples sorted case-insensitively by
-        title. ``title`` falls back to the file stem when the metadata has
-        none; ``author`` falls back to an empty string. The list's order
+        A list of :func:`book_entry` tuples ``(path, title, author, language,
+        difficulty)`` sorted case-insensitively by title. The list's order
         matters: ``pages.py`` uses each tuple's index as the form value that
         ``ebook_reader.py``'s ``/open`` handler looks up.
     """
@@ -86,9 +108,7 @@ def discover_books(root: Path) -> list[tuple[Path, str, str]]:
             # list) would raise AttributeError here, which is not caught.
             if first.get("record_type") != "book":
                 continue
-            title = str(first.get("title") or path.stem)
-            author = str(first.get("author") or "")
-            books.append((path, title, author))
+            books.append(book_entry(path, first))
         except (OSError, json.JSONDecodeError):
             # Unreadable or malformed file: leave it out of the library.
             # (A non-UTF-8 file raises UnicodeDecodeError, which is not in

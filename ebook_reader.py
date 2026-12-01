@@ -55,7 +55,7 @@ from gutenberg_to_jsonl import convert as convert_gutenberg_book
 from pdf_to_book_jsonl import convert_pdf
 from sentence_reader import SentenceReader
 from vocabulary_database import VocabularyDatabase, database_path_for_language
-from library import (LIBRARY_DIRECTORY, MAX_PDF_UPLOAD_BYTES, PDF_UPLOAD_LANGUAGES, discover_books,
+from library import (LIBRARY_DIRECTORY, MAX_PDF_UPLOAD_BYTES, PDF_UPLOAD_LANGUAGES, book_entry, discover_books,
                      reserve_upload_paths)
 from pages import page_html
 from charges import charge_context
@@ -463,10 +463,10 @@ def main() -> int:
                     # Add the book to the library list unless it is already
                     # there (compare resolved paths to ignore spelling
                     # differences such as relative vs. absolute).
-                    if not any(path.resolve() == output_path.resolve() for path, _, _ in books):
-                        title = str((reader.metadata or {}).get("title") or f"Gutenberg {book_id}")
-                        author = str((reader.metadata or {}).get("author") or "")
-                        books.append((output_path, title, author))
+                    if not any(path.resolve() == output_path.resolve() for path, *_ in books):
+                        metadata = dict(reader.metadata or {})
+                        metadata.setdefault("title", f"Gutenberg {book_id}")
+                        books.append(book_entry(output_path, metadata))
                 except (ValueError, RuntimeError, FileNotFoundError, OSError) as exc:
                     print(f"Could not open Project Gutenberg ebook {form.get('book_id', ['?'])[0]}: {exc}",
                           file=sys.stderr)
@@ -601,8 +601,7 @@ def main() -> int:
                 return
             open_book(reader)
             metadata = reader.metadata or {}
-            books.append((jsonl_path, str(metadata.get("title") or jsonl_path.stem),
-                          str(metadata.get("author") or "")))
+            books.append(book_entry(jsonl_path, metadata))
             self.send_json(200, {"title": metadata.get("title"), "sentences": len(reader.sentences)})
 
         def log_message(self, fmt: str, *values: object) -> None:

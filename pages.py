@@ -234,7 +234,7 @@ THEME_SCRIPT = """<script>
 
 
 def page_html(reader: SentenceReader | None, batch: list[dict], requested_k: int,
-              books: list[tuple[Path, str, str]], start: int = 0,
+              books: list[tuple[Path, str, str, str, str]], start: int = 0,
               catalog_languages: list[dict] | None = None) -> str:
     """Render the full HTML document for the library screen or the book page.
 
@@ -246,8 +246,9 @@ def page_html(reader: SentenceReader | None, batch: list[dict], requested_k: int
         requested_k: Sentences per page the learner chose (1-10); used for
             hidden form fields and to position the zoom slider
             (zoom = 11 - k, the inverse of the server's mapping).
-        books: Library entries ``(path, title, author)`` from
-            ``library.discover_books``. On the library screen each becomes a
+        books: Library entries ``(path, title, author, language,
+            difficulty)`` from ``library.discover_books``; language and
+            difficulty are shown as badges. On the library screen each becomes a
             button whose value is its index in this list, which the
             server's ``/open`` handler uses to look the book up.
         start: Index of the first displayed sentence, used for the position
@@ -268,13 +269,21 @@ def page_html(reader: SentenceReader | None, batch: list[dict], requested_k: int
         # ---- Library screen ----
         if books:
             choices = []
-            for index, (path, title, author) in enumerate(books):
+            for index, (path, title, author, language, difficulty) in enumerate(books):
                 # Subtitle shows the author and the containing folder name,
                 # skipping whichever is empty, joined with a middle dot.
                 detail = " · ".join(item for item in (author, path.parent.name) if item)
+                # Badges: the language's display name ("es" -> "Spanish", or
+                # the raw value if unsupported) and the difficulty, colored
+                # by level; books without a rating get a muted "Unrated".
+                language_name = study_language_for_book(language) or language
+                badges = (f'<b class="badge badge-language">{escape(language_name)}</b>' if language_name else '')
+                badges += (f'<b class="badge badge-{difficulty}">{difficulty.capitalize()}</b>' if difficulty
+                           else '<b class="badge badge-unrated">Unrated</b>')
                 choices.append(
                     f'<button class="book-choice" type="submit" name="book" value="{index}">'
-                    f'{escape(title)}<span>{escape(detail)}</span></button>'
+                    f'<em class="book-head"><strong>{escape(title)}</strong><i class="badges">{badges}</i></em>'
+                    f'<span>{escape(detail)}</span></button>'
                 )
             # One form for all books: whichever button is clicked submits its
             # own name="book" value, so a single /open handler suffices.
@@ -297,6 +306,16 @@ def page_html(reader: SentenceReader | None, batch: list[dict], requested_k: int
 .book-choice {{ width:100%; padding:14px 18px; text-align:left; }}
 .book-choice span {{ display:block; margin-top:3px; color:var(--muted); opacity:1; font-size:12px; font-weight:400; }}
 .book-choice:hover span {{ color:var(--btn-ink); opacity:.8; }}
+.book-head {{ display:flex; align-items:baseline; justify-content:space-between; gap:12px; flex-wrap:wrap; font-style:normal; }}
+.book-head strong {{ font-weight:inherit; }}
+.badges {{ display:flex; gap:6px; flex-shrink:0; font-style:normal; }}
+.badge {{ padding:2px 9px; border:1px solid; border-radius:999px; font-size:11px; font-weight:600;
+         letter-spacing:.02em; text-transform:uppercase; }}
+.badge-language {{ color:var(--accent); background:var(--tint); border-color:var(--panel-border); }}
+.badge-easy {{ color:var(--ok-ink); background:var(--ok-bg); border-color:var(--ok-border); }}
+.badge-medium {{ color:var(--ink); background:var(--clarify-bg); border-color:var(--clarify-border); }}
+.badge-hard {{ color:var(--error-ink); background:var(--error-bg); border-color:var(--error-border); }}
+.badge-unrated {{ color:var(--muted); background:transparent; border-color:var(--edge); font-weight:400; }}
 .gutenberg {{ width:min(790px,100%); margin:26px auto; padding:22px; background:var(--paper);
               border:1px solid var(--edge); border-radius:8px; box-shadow:0 8px 24px rgb(var(--shadow) / .09); }}
 .gutenberg h2 {{ margin:0 0 12px; color:var(--accent); font:600 20px Georgia,serif; }}
