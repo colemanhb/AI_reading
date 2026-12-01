@@ -32,45 +32,87 @@ from library import MAX_PDF_UPLOAD_BYTES, PDF_UPLOAD_LANGUAGES
 from study import PRACTICE_LANGUAGES, study_language_for_book
 
 
+# Color schemes the learner can pick from the toolbar: (value, label). The
+# value is stored in localStorage and set as <html data-theme="...">; "system"
+# is resolved by THEME_HEAD to "paper" or "dark" from the OS setting.
+THEMES = [("paper", "Paper"), ("light", "Light"), ("sepia", "Sepia"), ("dark", "Dark"), ("system", "Match system")]
+
 # Shared stylesheet for both screens, inserted into each page's <style> tag.
-# It is a plain (non-f) string, so its braces are single. Custom properties on
-# :root define the "paper on a desk" palette; --reader-size (the book text
-# size) is overwritten by the book page's zoom script. The trailing @media
-# block adapts the reader layout and chat sidebar for narrow screens.
+# It is a plain (non-f) string, so its braces are single. Every color comes
+# from a custom property: :root holds the default "paper on a desk" palette and
+# each [data-theme] block overrides it (--shadow is an "R G B" triple so
+# shadows can add their own alpha). --reader-size (the book text size) is
+# overwritten by the book page's zoom script. The trailing @media block adapts
+# the reader layout and chat sidebar for narrow screens.
 STYLE = """
-:root { color-scheme:light; --ink:#29251f; --muted:#81796e; --accent:#7a4d34;
-        --paper:#fffdf8; --desk:#ddd5c8; --edge:#e8e1d6; --reader-size:24px; }
+:root { color-scheme:light; --ink:#29251f; --muted:#81796e; --accent:#7a4d34; --text-2:#39342e;
+        --paper:#fffdf8; --desk:#ddd5c8; --edge:#e8e1d6; --card:#fff; --tint:#f4ece1;
+        --panel:#f8f4ec; --panel-border:#c7bdaf; --field-bg:#fdfbf7; --field-border:#b9afa1;
+        --bar-bg:#302d29; --bar-ink:#f7f2e9; --bar-muted:#d1c8ba;
+        --btn-bg:#754a34; --btn-hover:#5f3927; --btn-border:#65412e; --btn-ink:#fffaf3;
+        --quiet-ink:#514a41; --quiet-border:#aa9f90; --quiet-hover:#eee7dc; --highlight:#f4dfaa;
+        --error-ink:#7b251c; --error-bg:#fff0ed; --error-border:#e5b5ad;
+        --ok-ink:#3d4a3a; --ok-bg:#f1f5ec; --ok-border:#cfdcc5; --clarify-bg:#fbf3e4; --clarify-border:#dcc7a6;
+        --shadow:50 41 30; --reader-size:24px; }
+:root[data-theme="light"] { --ink:#1f2328; --muted:#687079; --accent:#2f5d8a; --text-2:#2f363d;
+        --paper:#fff; --desk:#e9ecef; --edge:#e1e5e9; --card:#fff; --tint:#eef3f8;
+        --panel:#f6f8fa; --panel-border:#cfd6dd; --field-bg:#fff; --field-border:#bac2ca;
+        --bar-bg:#24292f; --bar-ink:#f6f8fa; --bar-muted:#b6bfc8;
+        --btn-bg:#2f5d8a; --btn-hover:#244a6f; --btn-border:#244a6f; --btn-ink:#fff;
+        --quiet-ink:#3d4650; --quiet-border:#a9b1ba; --quiet-hover:#e6ebf0; --highlight:#fde68a;
+        --clarify-bg:#f2f6fb; --clarify-border:#c4d3e4; --shadow:31 35 40; }
+:root[data-theme="sepia"] { --ink:#5b4636; --muted:#8a7660; --accent:#8b5a2b; --text-2:#5b4636;
+        --paper:#f4ecd8; --desk:#d8caab; --edge:#e0d2b4; --card:#f8f1df; --tint:#ebdfc3;
+        --panel:#efe5cc; --panel-border:#cbb995; --field-bg:#f8f1df; --field-border:#bfae8c;
+        --bar-bg:#4a3b2c; --bar-ink:#f4ecd8; --bar-muted:#cdbb9c;
+        --btn-bg:#8b5a2b; --btn-hover:#6f4620; --btn-border:#6f4620; --btn-ink:#fdf8ec;
+        --quiet-ink:#5b4636; --quiet-border:#b19d79; --quiet-hover:#e6d9bb; --highlight:#e8cd85;
+        --clarify-bg:#f1e3c4; --clarify-border:#d2b98b; --shadow:74 59 44; }
+:root[data-theme="dark"] { color-scheme:dark; --ink:#e8e1d5; --muted:#a39a8c; --accent:#d9a273; --text-2:#d8d0c3;
+        --paper:#262320; --desk:#1a1816; --edge:#3a3530; --card:#2d2a26; --tint:#332e28;
+        --panel:#221f1c; --panel-border:#433d36; --field-bg:#1f1d1a; --field-border:#564e45;
+        --bar-bg:#100f0e; --bar-ink:#efe8dc; --bar-muted:#a89f92;
+        --btn-bg:#94593a; --btn-hover:#a9693f; --btn-border:#7a482e; --btn-ink:#fffaf3;
+        --quiet-ink:#d2c9bb; --quiet-border:#5f574d; --quiet-hover:#35302b; --highlight:#5a4820;
+        --error-ink:#f2b8ad; --error-bg:#3a211d; --error-border:#6e3a31;
+        --ok-ink:#c5d8b8; --ok-bg:#232c1f; --ok-border:#44563a; --clarify-bg:#322919; --clarify-border:#6b5534;
+        --shadow:0 0 0; }
 * { box-sizing:border-box; }
+input, select, textarea { color:var(--ink); }
+.toolbar-end { display:flex; align-items:center; gap:16px; }
+.theme-picker { display:flex; align-items:center; gap:6px; color:var(--bar-muted); font-size:12px; }
+.theme-picker select { padding:4px 6px; color:var(--bar-ink); background:var(--bar-bg); border:1px solid var(--bar-muted);
+                       border-radius:5px; font:12px system-ui,sans-serif; }
 body { margin:0; min-height:100vh; background:var(--desk); color:var(--ink);
        font:15px/1.5 system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; }
 .toolbar { min-height:66px; display:flex; align-items:center; justify-content:space-between;
            gap:18px; padding:12px max(22px,calc((100vw - 1060px)/2));
-           color:#f7f2e9; background:#302d29; }
+           color:var(--bar-ink); background:var(--bar-bg); }
 .brand { color:inherit; font-size:13px; font-weight:650; letter-spacing:.12em; text-decoration:none; text-transform:uppercase; }
-.bookline { color:#d1c8ba; font-size:13px; text-align:right; }
+.bookline { color:var(--bar-muted); font-size:13px; text-align:right; }
 .toolbar-links { display:flex; gap:20px; align-items:center; }
 .study-controls { display:flex; flex-wrap:wrap; align-items:center; gap:9px; margin:12px 0 4px; }
-.study-controls select, .study-controls input { padding:9px; border:1px solid #b9afa1; border-radius:6px; background:#fdfbf7;
+.study-controls select, .study-controls input { padding:9px; border:1px solid var(--field-border); border-radius:6px; background:var(--field-bg);
                          font:14px system-ui,sans-serif; }
 .study-controls input { flex:1 1 160px; min-width:0; }
 .study-tabs { display:flex; gap:6px; }
 .study-tabs button { padding:8px 13px; }
 .study-items { list-style:none; margin:10px 0 0; padding:0; display:grid; gap:7px; }
-.study-items details { background:#fff; border:1px solid var(--edge); border-radius:6px; }
+.study-items details { background:var(--card); border:1px solid var(--edge); border-radius:6px; }
 .study-items summary { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 10px; padding:10px 12px; cursor:pointer; }
 .study-name { font:600 16px Georgia,serif; color:var(--ink); }
 .study-meta { color:var(--muted); font-size:12px; }
-.study-badge { margin-left:auto; padding:2px 8px; border-radius:10px; color:var(--accent); background:#f4ebe1; font-size:11px; font-weight:600; }
-.study-body { padding:0 12px 12px; font-size:13px; color:#4a443c; }
+.study-badge { margin-left:auto; padding:2px 8px; border-radius:10px; color:var(--accent); background:var(--tint); font-size:11px; font-weight:600; }
+.study-body { padding:0 12px 12px; font-size:13px; color:var(--text-2); }
 .study-body h3 { margin:10px 0 4px; color:var(--muted); font:600 11px system-ui,sans-serif; letter-spacing:.08em; text-transform:uppercase; }
 .study-body ul { margin:0; padding-left:18px; } .study-body li { margin:3px 0; }
 .study-body time { color:var(--muted); font-size:11px; }
-.study-evidence { margin:0; padding:7px 10px; border-left:3px solid var(--accent); background:#faf6f0; font-style:italic; }
+.study-evidence { margin:0; padding:7px 10px; border-left:3px solid var(--accent); background:var(--tint); font-style:italic; }
 .desk { min-height:calc(100vh - 66px); padding:34px 20px 44px; }
 .bookpage { width:min(790px,100%); min-height:min(780px,calc(100vh - 145px)); margin:0 auto;
             padding:clamp(38px,8vw,84px) clamp(28px,9vw,94px) 28px; display:flex; flex-direction:column;
             background:var(--paper); border:1px solid var(--edge); border-radius:3px;
-            box-shadow:0 18px 50px #32291e30,0 2px 5px #32291e17; }
+            box-shadow:0 18px 50px rgb(var(--shadow) / .19),0 2px 5px rgb(var(--shadow) / .09); }
 .running-title { color:var(--muted); font:11px/1.4 system-ui,sans-serif; letter-spacing:.13em;
                  text-align:center; text-transform:uppercase; }
 .chapter { margin:25px 0 30px; color:var(--accent); font:13px/1.5 system-ui,sans-serif;
@@ -82,18 +124,18 @@ body { margin:0; min-height:100vh; background:var(--desk); color:var(--ink);
 .folio { margin-top:30px; padding-top:14px; color:var(--muted); border-top:1px solid var(--edge);
          text-align:center; font:12px/1.4 system-ui,sans-serif; }
 .controls { width:min(790px,100%); margin:20px auto 0; display:flex; align-items:center;
-            justify-content:center; gap:12px; flex-wrap:wrap; color:#39342e; }
+            justify-content:center; gap:12px; flex-wrap:wrap; color:var(--text-2); }
 .controls label { font-size:13px; }
-input[type=number] { width:70px; padding:9px 8px; border:1px solid #b9afa1; border-radius:6px;
-                      background:#fdfbf7; font:15px system-ui,sans-serif; }
+input[type=number] { width:70px; padding:9px 8px; border:1px solid var(--field-border); border-radius:6px;
+                      background:var(--field-bg); font:15px system-ui,sans-serif; }
 input[type=range] { width:min(180px,32vw); accent-color:var(--accent); }
-button { padding:10px 17px; border:1px solid #65412e; border-radius:6px; color:#fffaf3;
-         background:#754a34; font:600 14px system-ui,sans-serif; cursor:pointer; }
-button:hover { background:#5f3927; }
+button { padding:10px 17px; border:1px solid var(--btn-border); border-radius:6px; color:var(--btn-ink);
+         background:var(--btn-bg); font:600 14px system-ui,sans-serif; cursor:pointer; }
+button:hover { background:var(--btn-hover); }
 button:disabled { opacity:.45; cursor:default; }
-.quiet { color:#514a41; background:transparent; border-color:#aa9f90; }
-.quiet:hover { background:#eee7dc; }
-.status { flex-basis:100%; color:#5f584f; text-align:center; font-size:12px; }
+.quiet { color:var(--quiet-ink); background:transparent; border-color:var(--quiet-border); }
+.quiet:hover { background:var(--quiet-hover); }
+.status { flex-basis:100%; color:var(--muted); text-align:center; font-size:12px; }
 .library { width:min(790px,100%); margin:auto; display:grid; gap:12px; }
 .reader-layout { width:min(1120px,100%); margin:auto; display:grid; grid-template-columns:minmax(0,790px);
                  gap:12px; align-items:start; justify-content:center; }
@@ -101,7 +143,7 @@ button:disabled { opacity:.45; cursor:default; }
 .reader-layout.chat-open .toc-toggle,.reader-layout.chat-open .toc,.reader-layout.chat-open .book-column { grid-column:1; }
 .reader-layout.chat-open .chat-sidebar { grid-column:2; grid-row:1 / span 3; }
 .toc { position:sticky; top:16px; max-height:calc(100vh - 32px); overflow:auto; padding:16px 13px;
-       background:#f8f4ec; border:1px solid #c7bdaf; border-radius:6px; }
+       background:var(--panel); border:1px solid var(--panel-border); border-radius:6px; }
 .toc[hidden] { display:none; }
 .toc-toggle { display:block; margin:0 auto 12px; }
 .toc h2 { margin:0 0 10px; color:var(--muted); font:11px system-ui,sans-serif; letter-spacing:.12em;
@@ -109,47 +151,47 @@ button:disabled { opacity:.45; cursor:default; }
 .toc form { margin:0; }
 .toc button { width:100%; padding:8px 7px; border:0; border-radius:4px; color:var(--ink); background:transparent;
               text-align:left; font:13px/1.35 system-ui,sans-serif; }
-.toc button:hover,.toc button[aria-current="location"] { color:#fffaf3; background:#754a34; }
+.toc button:hover,.toc button[aria-current="location"] { color:var(--btn-ink); background:var(--btn-bg); }
 .book-column { min-width:0; }
 .sidebar-toggle { position:fixed; z-index:5; right:18px; top:78px; }
 .chat-sidebar { position:sticky; top:16px; height:calc(100vh - 32px); min-height:420px; display:flex;
-                flex-direction:column; overflow:hidden; background:#f8f4ec; border:1px solid #c7bdaf;
-                border-radius:8px; box-shadow:0 10px 30px #32291e1a; }
+                flex-direction:column; overflow:hidden; background:var(--panel); border:1px solid var(--panel-border);
+                border-radius:8px; box-shadow:0 10px 30px rgb(var(--shadow) / .1); }
 .chat-sidebar[hidden] { display:none; }
 .chat-header { padding:15px 16px 12px; display:flex; align-items:center; justify-content:space-between;
                border-bottom:1px solid var(--edge); }
 .chat-header h2 { margin:0; font-size:16px; }
-.chat-context { margin:12px 14px 0; padding:10px 12px; color:#514a41; background:#fffdf8;
+.chat-context { margin:12px 14px 0; padding:10px 12px; color:var(--text-2); background:var(--paper);
                 border-left:3px solid var(--accent); border-radius:3px; font:13px/1.5 Georgia,serif; }
 .chat-context:empty { display:none; }
 .chat-log { flex:1; overflow:auto; padding:14px; display:flex; flex-direction:column; gap:10px; }
 .chat-message { max-width:92%; padding:10px 12px; border-radius:10px; font-size:13px; white-space:pre-wrap; }
-.chat-message.user { align-self:flex-end; color:#fffaf3; background:#754a34; }
-.chat-message.agent { align-self:flex-start; color:#39342e; background:white; border:1px solid var(--edge); }
-.chat-message.error { align-self:flex-start; color:#7b251c; background:#fff0ed; border:1px solid #e5b5ad; }
-.chat-message.feedback { align-self:flex-start; color:#3d4a3a; background:#f1f5ec; border:1px solid #cfdcc5; }
+.chat-message.user { align-self:flex-end; color:var(--btn-ink); background:var(--btn-bg); }
+.chat-message.agent { align-self:flex-start; color:var(--text-2); background:var(--card); border:1px solid var(--edge); }
+.chat-message.error { align-self:flex-start; color:var(--error-ink); background:var(--error-bg); border:1px solid var(--error-border); }
+.chat-message.feedback { align-self:flex-start; color:var(--ok-ink); background:var(--ok-bg); border:1px solid var(--ok-border); }
 .chat-message.feedback strong { display:block; margin-bottom:3px; font-size:11px; letter-spacing:.06em; text-transform:uppercase; }
 .chat-message.notice { align-self:center; max-width:100%; padding:6px 10px; color:var(--accent); background:transparent; font-size:12px; font-weight:600; }
-.chat-message.clarify { align-self:flex-start; color:#39342e; background:#fbf3e4; border:1px solid #dcc7a6; }
+.chat-message.clarify { align-self:flex-start; color:var(--text-2); background:var(--clarify-bg); border:1px solid var(--clarify-border); }
 .clarify-options { margin-top:8px; display:flex; flex-wrap:wrap; gap:6px; }
-.clarify-options button { padding:6px 10px; font-size:12px; color:#514a41; background:white; border-color:#aa9f90; }
-.clarify-options button:hover:not(:disabled) { color:#fffaf3; background:#754a34; }
-.clarify-options button.chosen { color:#fffaf3; background:#754a34; opacity:1; }
+.clarify-options button { padding:6px 10px; font-size:12px; color:var(--quiet-ink); background:var(--card); border-color:var(--quiet-border); }
+.clarify-options button:hover:not(:disabled) { color:var(--btn-ink); background:var(--btn-bg); }
+.clarify-options button.chosen { color:var(--btn-ink); background:var(--btn-bg); opacity:1; }
 .chat-form { padding:12px; display:flex; gap:8px; border-top:1px solid var(--edge); }
 .chat-form textarea { flex:1; min-width:0; min-height:44px; max-height:120px; resize:vertical; padding:10px;
-                      border:1px solid #b9afa1; border-radius:6px; font:14px/1.4 system-ui,sans-serif; }
+                      border:1px solid var(--field-border); border-radius:6px; background:var(--field-bg); font:14px/1.4 system-ui,sans-serif; }
 .chat-form button { padding:9px 12px; align-self:flex-end; }
 .reading p { cursor:pointer; border-radius:3px; transition:background .12s ease; }
-.reading p:hover { background:#f4eee3; }
-.reading p.selected-sentence { background:#f4dfaa; box-shadow:0 0 0 3px #f4dfaa; }
+.reading p:hover { background:var(--tint); }
+.reading p.selected-sentence { background:var(--highlight); box-shadow:0 0 0 3px var(--highlight); }
 .book-position { width:min(790px,100%); margin:0 auto 12px; padding:10px 16px; display:flex; align-items:center;
-                 gap:12px; background:#f8f4ec; border:1px solid #c7bdaf; border-radius:6px; color:#514a41;
+                 gap:12px; background:var(--panel); border:1px solid var(--panel-border); border-radius:6px; color:var(--quiet-ink);
                  font-size:12px; }
 .book-position input { flex:1; min-width:80px; accent-color:var(--accent); }
 .book-choice { width:100%; display:flex; flex-direction:column; gap:4px; text-align:left;
-              color:var(--ink); background:var(--paper); border:1px solid #c7bdaf;
-              box-shadow:0 5px 14px #32291e12; }
-.book-choice:hover { color:white; background:#754a34; }
+              color:var(--ink); background:var(--paper); border:1px solid var(--panel-border);
+              box-shadow:0 5px 14px rgb(var(--shadow) / .07); }
+.book-choice:hover { color:var(--btn-ink); background:var(--btn-bg); }
 .book-choice span { font-weight:400; opacity:.8; }
 .empty { width:min(790px,100%); margin:auto; padding:50px 25px; background:var(--paper);
          text-align:center; color:var(--muted); }
@@ -164,6 +206,31 @@ button:disabled { opacity:.45; cursor:default; }
  .sidebar-toggle { right:12px; top:66px; }
 }
 """
+
+# Runs in <head> before the body is drawn, so a saved dark theme never flashes
+# the light one. Exposes applyTheme() for the picker script below.
+THEME_HEAD = """<script>
+function applyTheme(choice){const dark=window.matchMedia('(prefers-color-scheme: dark)').matches;
+  document.documentElement.dataset.theme=choice==='system'?(dark?'dark':'paper'):choice;}
+let themeChoice='paper';try{themeChoice=localStorage.getItem('reader-theme')||'paper';}catch(e){}
+applyTheme(themeChoice);
+</script>"""
+
+# Toolbar control for choosing a color scheme; shown on both screens.
+THEME_PICKER = ('<label class="theme-picker">Theme <select id="theme-select" aria-label="Color scheme">'
+                + "".join(f'<option value="{value}">{label}</option>' for value, label in THEMES)
+                + '</select></label>')
+
+# Syncs the picker with the saved choice, saves changes, and follows OS
+# light/dark switches while "Match system" is selected.
+THEME_SCRIPT = """<script>
+(()=>{const select=document.getElementById('theme-select');
+  if([...select.options].some(option=>option.value===themeChoice))select.value=themeChoice;
+  select.addEventListener('change',()=>{themeChoice=select.value;applyTheme(themeChoice);
+    try{localStorage.setItem('reader-theme',themeChoice);}catch(e){}});
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(themeChoice==='system')applyTheme('system');});
+})();
+</script>"""
 
 
 def page_html(reader: SentenceReader | None, batch: list[dict], requested_k: int,
@@ -228,33 +295,33 @@ def page_html(reader: SentenceReader | None, batch: list[dict], requested_k: int
 <style>{STYLE}
 .library {{ width:min(790px,100%); margin:0 auto 28px; display:grid; gap:10px; }}
 .book-choice {{ width:100%; padding:14px 18px; text-align:left; }}
-.book-choice span {{ display:block; margin-top:3px; color:#665e54; opacity:1; font-size:12px; font-weight:400; }}
-.book-choice:hover span {{ color:#efe3d6; }}
+.book-choice span {{ display:block; margin-top:3px; color:var(--muted); opacity:1; font-size:12px; font-weight:400; }}
+.book-choice:hover span {{ color:var(--btn-ink); opacity:.8; }}
 .gutenberg {{ width:min(790px,100%); margin:26px auto; padding:22px; background:var(--paper);
-              border:1px solid var(--edge); border-radius:8px; box-shadow:0 8px 24px #32291e18; }}
+              border:1px solid var(--edge); border-radius:8px; box-shadow:0 8px 24px rgb(var(--shadow) / .09); }}
 .gutenberg h2 {{ margin:0 0 12px; color:var(--accent); font:600 20px Georgia,serif; }}
 .language-row {{ display:flex; align-items:center; gap:9px; flex-wrap:wrap; }}
-.language-row select {{ min-width:min(300px,100%); padding:10px; border:1px solid #b9afa1; border-radius:6px;
-                         background:#fdfbf7; font:15px system-ui,sans-serif; }}
+.language-row select {{ min-width:min(300px,100%); padding:10px; border:1px solid var(--field-border); border-radius:6px;
+                         background:var(--field-bg); font:15px system-ui,sans-serif; }}
 .results {{ display:grid; gap:8px; margin-top:14px; }}
 .result {{ display:flex; flex-direction:column; align-items:flex-start; gap:3px; width:100%; text-align:left;
-           color:var(--ink); background:#fff; border-color:var(--edge); }}
-.result:hover {{ background:#f6efe5; }}
+           color:var(--ink); background:var(--card); border-color:var(--edge); }}
+.result:hover {{ background:var(--tint); }}
 .result small {{ color:var(--muted); font-weight:400; }}
 .search-status {{ margin-top:10px; color:var(--muted); font-size:13px; }}
 .upload-form {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:10px 14px; align-items:end; }}
 .upload-form label {{ display:flex; flex-direction:column; gap:4px; font-size:13px; color:var(--muted); }}
-.upload-form input[type=text], .upload-form select {{ padding:9px; border:1px solid #b9afa1; border-radius:6px;
-                         background:#fdfbf7; font:15px system-ui,sans-serif; }}
+.upload-form input[type=text], .upload-form select {{ padding:9px; border:1px solid var(--field-border); border-radius:6px;
+                         background:var(--field-bg); font:15px system-ui,sans-serif; }}
 .upload-form input[type=file] {{ font:14px system-ui,sans-serif; }}
 .language-agent {{ width:min(790px,100%); margin:0 auto 26px; padding:22px; background:var(--paper);
-              border:1px solid var(--edge); border-radius:8px; box-shadow:0 8px 24px #32291e18; }}
+              border:1px solid var(--edge); border-radius:8px; box-shadow:0 8px 24px rgb(var(--shadow) / .09); }}
 .language-agent h2 {{ margin:0 0 6px; color:var(--accent); font:600 20px Georgia,serif; }}
-.language-agent select {{ padding:9px; border:1px solid #b9afa1; border-radius:6px; background:#fdfbf7; }}
-.language-agent .chat-log {{ height:210px; margin:12px 0; padding:10px; background:#f7f2e9; border:1px solid var(--edge); border-radius:6px; }}
+.language-agent select {{ padding:9px; border:1px solid var(--field-border); border-radius:6px; background:var(--field-bg); }}
+.language-agent .chat-log {{ height:210px; margin:12px 0; padding:10px; background:var(--panel); border:1px solid var(--edge); border-radius:6px; }}
 .language-agent .chat-form {{ padding:0; border:0; }}
-</style></head><body><header class="toolbar"><div class="brand">Library</div>
-<div class="bookline">Choose a book to read</div></header><main class="desk">
+</style>{THEME_HEAD}</head><body><header class="toolbar"><div class="brand">Library</div>
+<div class="toolbar-end"><div class="bookline">Choose a book to read</div>{THEME_PICKER}</div></header><main class="desk">
 {content}<section class="gutenberg" id="upload-section"><h2>Add a book from a PDF</h2>
 <p>Upload a book PDF in {", ".join(list(PDF_UPLOAD_LANGUAGES)[:-1])}, or {list(PDF_UPLOAD_LANGUAGES)[-1]}. It is converted to the reader's format, saved to your library, and opened.</p>
 <form class="upload-form" id="upload-form">
@@ -430,7 +497,7 @@ document.getElementById('refresh-popularity')?.addEventListener('click',async(ev
     if(!response.ok)throw new Error(data.error||'Popularity update failed.');window.location.reload();
   }}catch(error){{searchStatus.textContent=error.message||'Popularity update failed.';button.disabled=false;}}
 }});
-</script></body></html>"""
+</script>{THEME_SCRIPT}</body></html>"""
 
     # ---- Book page ----
     metadata = reader.metadata or {}
@@ -488,9 +555,9 @@ document.getElementById('refresh-popularity')?.addEventListener('click',async(ev
     # slider moves, before the form is submitted.
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>{escape(title)} · Ebook</title>
-<style>{STYLE}</style></head><body><header class="toolbar"><nav class="toolbar-links"><a class="brand" href="/library">Library</a>
+<style>{STYLE}</style>{THEME_HEAD}</head><body><header class="toolbar"><nav class="toolbar-links"><a class="brand" href="/library">Library</a>
 <a class="brand" href="/library{f'?study={quote(study_language)}' if study_language else ''}#study-list">Study list</a></nav>
-<div class="bookline">{escape(title)}{f' · {escape(bookline)}' if bookline else ''}</div></header>
+<div class="toolbar-end"><div class="bookline">{escape(title)}{f' · {escape(bookline)}' if bookline else ''}</div>{THEME_PICKER}</div></header>
 <main class="desk"><button class="sidebar-toggle" id="chat-toggle" type="button" aria-expanded="false" aria-controls="chat-sidebar">Ask about this book</button>
 <div class="reader-layout" id="reader-layout"><button class="quiet toc-toggle" id="toc-toggle" type="button" aria-expanded="false" aria-controls="toc">Show chapters</button>
 <aside class="toc" id="toc" aria-label="Table of contents" hidden><h2>Contents</h2>{toc}</aside>
@@ -593,4 +660,4 @@ function applyZoom(){{const level=Number(zoom.value); const amount=11-level;
   count.value=amount; countLabel.textContent=amount+' sentence'+(amount===1?'':'s')+' per page';
   document.documentElement.style.setProperty('--reader-size',(16+level*2.6)+'px');}}
 zoom.addEventListener('input',applyZoom); applyZoom();
-</script></body></html>"""
+</script>{THEME_SCRIPT}</body></html>"""
