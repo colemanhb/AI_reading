@@ -2,6 +2,25 @@
 
 This project is a language-learning reader that presents books a sentence at a time. Learners can ask for help with vocabulary and grammar, then practice those items in conversation. See [SPEC.md](SPEC.md) for the full project description.
 
+## How the project uses LLMs
+
+Every call goes to the OpenAI API. Unless noted, chat calls use `CHAT_MODEL` from `openai_client.py` (`gpt-4.1-mini`, overridable with `OPENAI_CHAT_MODEL`). The "Charges label" column is the `action` value recorded in `charges.csv`.
+
+| Use | What the model does | When it runs | Code | Model | Charges label |
+|---|---|---|---|---|---|
+| Reader chat agent | Answers the learner's questions about the selected sentence or the book, decides which words and grammar concepts to save, and asks a clarifying question when it can't tell which part was new. Can call the `search_book` and `find_standard_form` tools. Returns strict JSON output. | Each message in the book page's chat panel | `reader_agent.py`, `ebook_reader_agent.md` | Chat model | `reader: answer question`, `reader: answer after tool round N` |
+| Language practice agent | Chats with the learner in the target language, works their study items into the conversation, gives brief English feedback, saves new mistakes, and nominates items the learner may have mastered | Each message in the library's "Practice a language" chat | `practice_agent.py`, `practice_agent.md` | Chat model | `practice: reply` |
+| Mastery reviewer | Separately judges whether the learner's message really shows they know a study item. Only a confirmed verdict marks the item learned, so the practice agent never grades itself. | Once per item the practice agent nominates (run in parallel) | `reviewer.py` (`verify_mastery`) | `OPENAI_REVIEW_MODEL`, or the chat model | `review: check mastery` |
+| Part-of-speech fallback | Labels a saved word's part of speech | When a word is saved in a language with no installed spaCy model | `reviewer.py` (`identify_part_of_speech`) | Same as mastery reviewer | `review: identify part of speech` |
+| Same-meaning check | Decides whether a newly saved word is the same sense as an item already saved (e.g. *banco* "bank" vs. "bench"), so one sense is never split into two items and two senses are never merged | When a saved word matches existing items by spelling or dictionary form but their meanings differ | `study.py` (`_model_same_sense`) | Chat model | `study: compare word meanings` |
+| Book indexing (embeddings) | Embeds book passages for semantic search | The first time the reader agent searches a book (vectors are cached) | `book_search.py` | `text-embedding-3-small` | `search: index book for search` |
+| Search query (embeddings) | Embeds the reader agent's search query to find relevant passages | Each `search_book` tool call | `book_search.py` | `text-embedding-3-small` | `search: embed search query` |
+| PDF metadata detection | Identifies a PDF's title, author, and language from its opening text and metadata | Converting or uploading a PDF | `pdf_to_book_jsonl.py` | `gpt-4o-mini` (`--model`) | `PDF import: identify title, author, language` |
+| Difficulty estimate | Rates the book easy, medium, or hard from beginning, middle, and end samples | Converting or uploading a PDF | `pdf_to_book_jsonl.py` | `gpt-4o-mini` (`--model`) | `PDF import: rate difficulty` |
+| PDF translation | Translates a PDF's text into the target language, chunk by chunk | Running `translate_pdf.py` (a standalone tool, not part of the app) | `translate_pdf.py` | `gpt-4.1-mini` (`--model`) | `translate: translate text` |
+
+Not LLM-based: finding a word's dictionary form (`standard_forms.py`) uses spaCy, and scanned-PDF OCR uses OCR.space.
+
 ## API charges report
 
 Every OpenAI API call the project makes is recorded as a row in `charges.csv` in the project folder (set `CHARGES_CSV` to use another path). Open it in Excel, Numbers, or Google Sheets. Each row shows when the call happened, the learner action that triggered it (for example `Reader question (Book title): ...`), what the call did (for example `reader: answer after tool round 1` or `review: check mastery`), extra details, the model, input, cached-input, and output tokens, and the cost in USD. Rows that share a `triggered_by` value add up to the total cost of that action.
