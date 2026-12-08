@@ -32,6 +32,8 @@ from pathlib import Path
 import re
 import tarfile
 import tempfile
+import unicodedata
+from functools import lru_cache
 import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -311,26 +313,45 @@ def languages(books: list[dict[str, Any]]) -> list[dict[str, Any]]:
             for code, count in sorted(counts.items(), key=lambda item: LANGUAGE_NAMES.get(item[0], item[0]).casefold())]
 
 
+@lru_cache(maxsize=None)
+def _search_text(text: str) -> str:
+    """Fold case and strip accents so "dostoievski" matches "Dostoïevski".
+
+    Cached because every search folds the same ~80,000 catalog entries.
+    """
+    decomposed = unicodedata.normalize("NFKD", text.casefold())
+    return "".join(char for char in decomposed if not unicodedata.combining(char))
+
+
 def books_for_language(books: list[dict[str, Any]], language: str,
                        page: int = 1, page_size: int = 100,
-                       sort: str = "title") -> dict[str, Any]:
+                       sort: str = "title", query: str = "") -> dict[str, Any]:
     """Return one page of the books available in a language.
 
     Args:
         books: Book dicts from ``load_catalog``.
-        language: Language code to filter on (e.g. ``"pt"``).
+        language: Language code to filter on (e.g. ``"pt"``), or "" for every
+            language (only useful together with ``query``).
+        query: Title/author search. A book matches when every word of the
+            query appears in its title or author names, ignoring case and
+            accents. Empty means no text filter.
         page: 1-based page number.
         page_size: Books per page.
         sort: ``"popular"`` for most-downloaded first; anything else sorts by
             title.
 
     Returns:
-        A dict with ``books`` (this page), ``count`` (total matches),
+        A dict with ``books`` (this page, each with an added
+        ``language_names`` list), ``count`` (total matches),
         ``page``, ``page_size``, ``pages`` (total pages), and
         ``has_popularity`` (whether any download counts are cached, so the UI
         can decide whether to offer the popularity sort).
     """
-    matches = [book for book in books if language in book.get("languages", [])]
+    words = _search_text(query).split()
+    matches = [book for book in books
+               if (not language or language in book.get("languages", []))
+               and all(word in _search_text(" ".join([str(book.get("title", "")), *book.get("authors", [])]))
+                       for word in words)]
     if sort == "popular":
         # Tuple sort key: books with a known count first (False < True), then
         # by descending count, then title and ID as stable tie-breakers.
@@ -342,7 +363,12 @@ def books_for_language(books: list[dict[str, Any]], language: str,
         matches.sort(key=lambda book: (str(book.get("title", "")).casefold(), book.get("id", 0)))
     start = (page - 1) * page_size
     # "pages" uses ceiling division: (n + size - 1) // size.
-    return {"books": matches[start:start + page_size], "count": len(matches),
+    # Each returned book also gets display names for its languages, which the
+    # page shows when the search spans every language.
+    page_books = [{**book, "language_names": [LANGUAGE_NAMES.get(code, code.upper())
+                                              for code in book.get("languages", [])]}
+                  for book in matches[start:start + page_size]]
+    return {"books": page_books, "count": len(matches),
             "page": page, "page_size": page_size,
             "pages": (len(matches) + page_size - 1) // page_size,
             "has_popularity": any(book.get("downloads_30_days") is not None for book in books)}

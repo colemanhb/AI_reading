@@ -322,6 +322,8 @@ def page_html(reader: SentenceReader | None, batch: list[dict], requested_k: int
 .language-row {{ display:flex; align-items:center; gap:9px; flex-wrap:wrap; }}
 .language-row select {{ min-width:min(300px,100%); padding:10px; border:1px solid var(--field-border); border-radius:6px;
                          background:var(--field-bg); font:15px system-ui,sans-serif; }}
+#gutenberg-search {{ flex:1 1 100%; min-width:0; padding:10px 12px; border:1px solid var(--field-border); border-radius:6px;
+                     background:var(--field-bg); color:var(--ink); font:15px system-ui,sans-serif; }}
 .results {{ display:grid; gap:8px; margin-top:14px; }}
 .result {{ display:flex; flex-direction:column; align-items:flex-start; gap:3px; width:100%; text-align:left;
            color:var(--ink); background:var(--card); border-color:var(--edge); }}
@@ -350,8 +352,8 @@ def page_html(reader: SentenceReader | None, batch: list[dict], requested_k: int
 <label>Author (optional)<input type="text" id="upload-author" maxlength="300" placeholder="Detected from the PDF"></label>
 <button type="submit">Upload and convert</button></form>
 <div id="upload-status" class="search-status" aria-live="polite"></div></section>
-<section class="gutenberg"><h2>Browse Project Gutenberg by language</h2>
-{f'<div class="language-row"><label for="gutenberg-language">Language</label><select id="gutenberg-language"><option value="">Choose a language</option>{"".join(f"<option value=\"{escape(str(item['code']), quote=True)}\">{escape(str(item['name']))} ({item['count']:,})</option>" for item in (catalog_languages or []))}</select><label for="gutenberg-sort">Order</label><select id="gutenberg-sort"><option value="popular">Popularity (last 30 days)</option><option value="title">Title</option></select><button type="button" id="refresh-catalog">Update catalog</button><button type="button" id="refresh-popularity">Download popularity data (~121 MB)</button></div>' if catalog_languages else '<p>The offline catalog is not installed yet. Download it once to browse books by language.</p><button type="button" id="refresh-catalog">Download catalog</button>'}
+<section class="gutenberg"><h2>Browse Project Gutenberg</h2>
+{f'<div class="language-row"><input type="search" id="gutenberg-search" maxlength="200" placeholder="Search by title or author" aria-label="Search Project Gutenberg by title or author"><label for="gutenberg-language">Language</label><select id="gutenberg-language"><option value="">All languages</option>{"".join(f"<option value=\"{escape(str(item['code']), quote=True)}\">{escape(str(item['name']))} ({item['count']:,})</option>" for item in (catalog_languages or []))}</select><label for="gutenberg-sort">Order</label><select id="gutenberg-sort"><option value="popular">Popularity (last 30 days)</option><option value="title">Title</option></select><button type="button" id="refresh-catalog">Update catalog</button><button type="button" id="refresh-popularity">Download popularity data (~121 MB)</button></div>' if catalog_languages else '<p>The offline catalog is not installed yet. Download it once to search and browse books.</p><button type="button" id="refresh-catalog">Download catalog</button>'}
 <div id="gutenberg-status" class="search-status" aria-live="polite"></div>
 <div id="gutenberg-results" class="results"></div></section>
 <section class="language-agent"><h2>Practice a language</h2><p>Choose a language and chat with your tutor in that language.</p>
@@ -488,20 +490,31 @@ searchResults.addEventListener('submit',async(event)=>{{const form=event.target.
     window.location.assign('/');
   }}catch(error){{searchStatus.textContent=error.message||'The book could not be opened.';if(button){{button.disabled=false;button.textContent=button.dataset.previousText;}}}}
 }});
-async function loadCatalogPage(){{if(!selectedLanguage)return;searchStatus.textContent='Loading books from the local catalog…';searchResults.replaceChildren();
+// Each load bumps catalogRequest so a slow, older response (e.g. from an
+// earlier keystroke) never overwrites the results of a newer one.
+const searchInput=document.getElementById('gutenberg-search');let catalogRequest=0;
+async function loadCatalogPage(){{const searchText=searchInput?.value.trim()||'';const request=++catalogRequest;
+  searchResults.replaceChildren();
+  if(!selectedLanguage&&!searchText){{searchStatus.textContent='';return;}}
+  searchStatus.textContent='Loading books from the local catalog…';
   const selectedSort=document.getElementById('gutenberg-sort')?.value||'title';
-  try{{const response=await fetch('/gutenberg-books?language='+encodeURIComponent(selectedLanguage)+'&page='+catalogPage+'&sort='+selectedSort);
-    const data=await response.json();if(!response.ok)throw new Error(data.error||'Could not read the local catalog.');
-    searchStatus.textContent=data.count.toLocaleString()+' books in this language'+(selectedSort==='popular'&&!data.has_popularity?' · download popularity data to rank by recent downloads':'');
+  try{{const response=await fetch('/gutenberg-books?'+new URLSearchParams({{language:selectedLanguage,q:searchText,page:catalogPage,sort:selectedSort}}));
+    const data=await response.json();if(request!==catalogRequest)return;if(!response.ok)throw new Error(data.error||'Could not read the local catalog.');
+    const scope=searchText?(data.count===1?' book':' books')+' matching “'+searchText+'”'+(selectedLanguage?' in this language':''):' books in this language';
+    searchStatus.textContent=data.count.toLocaleString()+scope+(data.count>data.books.length?' · showing the first '+data.books.length+(searchText?'; refine your search to narrow it down':''):'')+(selectedSort==='popular'&&!data.has_popularity?' · download popularity data to rank by recent downloads':'');
     for(const book of data.books){{const form=document.createElement('form');form.method='post';form.action='/open-gutenberg';
       const id=document.createElement('input');id.type='hidden';id.name='book_id';id.value=String(book.id);form.appendChild(id);
       const button=document.createElement('button');button.type='submit';button.className='result';
       const title=document.createElement('span');title.textContent=book.title;button.appendChild(title);
-      const details=document.createElement('small');const authorText=(book.authors||[]).join('; ')||'Author unknown';
+      const details=document.createElement('small');let authorText=(book.authors||[]).join('; ')||'Author unknown';
+      // Searching every language: say which language each result is in.
+      if(!selectedLanguage&&book.language_names?.length)authorText+=' · '+book.language_names.join(', ');
       details.textContent=book.downloads_30_days===null||book.downloads_30_days===undefined?authorText:authorText+' · '+Number(book.downloads_30_days).toLocaleString()+' downloads in last 30 days';
       button.appendChild(details);form.appendChild(button);searchResults.appendChild(form);}}
-  }}catch(error){{searchStatus.textContent=error.message||'Could not read the local catalog.';}}
+  }}catch(error){{if(request===catalogRequest)searchStatus.textContent=error.message||'Could not read the local catalog.';}}
 }}
+// Search as the learner types, waiting for a 300 ms pause between keystrokes.
+let searchTimer;searchInput?.addEventListener('input',()=>{{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{{catalogPage=1;loadCatalogPage();}},300);}});
 if(languageSelect)languageSelect.addEventListener('change',()=>{{selectedLanguage=languageSelect.value;catalogPage=1;loadCatalogPage();}});
 document.getElementById('gutenberg-sort')?.addEventListener('change',()=>{{catalogPage=1;loadCatalogPage();}});
 document.getElementById('refresh-catalog').addEventListener('click',async(event)=>{{const button=event.currentTarget;button.disabled=true;

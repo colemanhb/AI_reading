@@ -14,7 +14,8 @@ GET routes
                               screen if none is open), from ``pages.page_html``.
     ``/library``           -- always the library screen.
     ``/gutenberg-books``   -- JSON page of the offline Gutenberg catalog for a
-                              language (``gutenberg_catalog.books_for_language``).
+                              language and/or a title/author search ``q``
+                              (``gutenberg_catalog.books_for_language``).
     ``/language-stats``    -- JSON counts of saved/learned vocabulary and grammar
                               for one language (``vocabulary_database``).
     ``/study-items``       -- JSON study list for one language (``study``).
@@ -225,17 +226,22 @@ def main() -> int:
             if parsed_url.path == "/gutenberg-books":
                 query = parse_qs(parsed_url.query)
                 language = query.get("language", [""])[0]
+                # Optional title/author search; capped so a huge query
+                # cannot make every catalog comparison expensive.
+                search = query.get("q", [""])[0].strip()[:200]
                 try:
                     page = int(query.get("page", ["1"])[0])
                     sort = query.get("sort", ["title"])[0]
-                    if page < 1 or not language:
+                    # A language, a search, or both is required: listing the
+                    # whole catalog unfiltered is not useful.
+                    if page < 1 or not (language or search):
                         raise ValueError
                     if sort not in {"title", "popular"}:
                         raise ValueError
                     # "popular" uses download counts; "title" is alphabetical.
-                    result = books_for_language(catalog_state["books"], language, page, sort=sort)
+                    result = books_for_language(catalog_state["books"], language, page, sort=sort, query=search)
                 except (ValueError, TypeError):
-                    self.send_json(400, {"error": "Choose a language and valid page number."})
+                    self.send_json(400, {"error": "Choose a language or enter a search, and a valid page number."})
                     return
                 self.send_json(200, result)
                 return
