@@ -3,9 +3,10 @@
 
 Usage: python gutenberg_to_jsonl.py BOOK_ID [--output path/to/book.jsonl]
 
-Only Python's standard library is required. The importer uses a simple
-punctuation-based sentence splitter so it works for Gutenberg books in any
-language without language-specific NLP packages.
+The importer uses a simple punctuation-based sentence splitter so it works
+for Gutenberg books in any language without language-specific NLP packages.
+Like the PDF importer, it asks an OpenAI model to rate the book easy, medium,
+or hard (``pdf_to_book_jsonl.infer_difficulty``), so OPENAI_API_KEY must be set.
 
 Role in the project: this is the Gutenberg counterpart of
 ``pdf_to_book_jsonl.py``. ``ebook_reader.py`` calls ``convert`` when a learner
@@ -27,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 import urllib.error
@@ -34,6 +36,13 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
+
+from charges import charge_context
+from gutenberg_catalog import LANGUAGE_NAMES
+from pdf_to_book_jsonl import infer_difficulty
+
+# OpenAI model for the difficulty estimate (the PDF importer's default).
+DIFFICULTY_MODEL = "gpt-4o-mini"
 
 # Identifies this client to gutenberg.org, which may block requests that send
 # the default Python User-Agent.
@@ -278,6 +287,28 @@ def split_sentences(paragraph: str) -> list[str]:
     return result
 
 
+def rate_difficulty(text: str, language_code: str | None, model: str = DIFFICULTY_MODEL,
+                    api_key: str | None = None) -> tuple[str, str]:
+    """Rate a Gutenberg book easy, medium, or hard, as the PDF importer does.
+
+    Args:
+        text: The book's body text (samples are taken by ``infer_difficulty``).
+        language_code: Gutenberg language code such as "de"; shown to the
+            model by name ("German") when known.
+        model: OpenAI model name.
+        api_key: OpenAI API key; defaults to the OPENAI_API_KEY variable.
+
+    Returns:
+        ``(difficulty, rationale)`` from ``infer_difficulty``.
+
+    Raises:
+        RuntimeError: If no API key is available or the request fails.
+    """
+    key = api_key if api_key is not None else os.getenv("OPENAI_API_KEY", "").strip()
+    language = LANGUAGE_NAMES.get(language_code or "", language_code or "the target language")
+    return infer_difficulty(text, language, model, key, action="Gutenberg import: rate difficulty")
+
+
 def convert(book_id: int, output: Path) -> int:
     """Download a Gutenberg book and write it as reader JSONL.
 
@@ -289,7 +320,9 @@ def convert(book_id: int, output: Path) -> int:
         The number of sentence records written.
 
     Raises:
-        RuntimeError: If the download fails or no body text/sentences are found.
+        RuntimeError: If the download fails, no body text/sentences are
+            found, or the difficulty estimate fails (e.g. no OPENAI_API_KEY).
+        ValueError: If the model's difficulty reply is not valid JSON.
         OSError: If the output file cannot be written.
     """
     text, source_url = download_text(book_id)
@@ -298,15 +331,20 @@ def convert(book_id: int, output: Path) -> int:
     if not body:
         raise RuntimeError("No book text found between Project Gutenberg text markers.")
 
-    # Book metadata record. variety and difficulty are unknown for Gutenberg
-    # books (the SPEC wants them, but they must be filled in by hand).
+    # Rated before parsing so a missing key or failed request fails fast and
+    # never leaves a book file behind. Charges are grouped under this import.
+    with charge_context(f"Gutenberg import: {metadata.get('title') or book_id}"):
+        difficulty, rationale = rate_difficulty(body, metadata.get("language"))
+
+    # Book metadata record. Language variety is unknown for Gutenberg books.
     records: list[dict[str, Any]] = [{
         "record_type": "book",
         "title": metadata.get("title") or f"Project Gutenberg ebook {book_id}",
         "author": metadata.get("author"),
         "language": metadata.get("language"),
         "language_variety": None,
-        "difficulty": None,
+        "difficulty": difficulty,
+        "difficulty_rationale": rationale,
         "rights_status": "Project Gutenberg edition; check local copyright status",
         "source": "Project Gutenberg",
         "source_id": book_id,
@@ -358,7 +396,7 @@ def main() -> int:
     """Command-line entry point: convert one Gutenberg book by ID.
 
     Returns:
-        Process exit code: 0 on success, 1 on a download or file error.
+        Process exit code: 0 on success, 1 on a download, difficulty-estimate, or file error.
     """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("book_id", type=int, help="Numeric Project Gutenberg ebook ID")
@@ -371,7 +409,7 @@ def main() -> int:
     output = args.output or Path(__file__).resolve().parent / "library" / f"gutenberg_{args.book_id}.jsonl"
     try:
         count = convert(args.book_id, output.expanduser().resolve())
-    except (RuntimeError, OSError) as exc:
+    except (RuntimeError, ValueError, OSError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
     print(f"Wrote {count} sentences to {output.expanduser().resolve()}")

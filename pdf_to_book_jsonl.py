@@ -349,7 +349,8 @@ def prompt_value(label: str, guess: str) -> str:
     return entered if entered else guess
 
 
-def infer_difficulty(text: str, language: str, model: str, api_key: str) -> tuple[str, str]:
+def infer_difficulty(text: str, language: str, model: str, api_key: str,
+                     action: str = "PDF import: rate difficulty") -> tuple[str, str]:
     """Ask the model to rate the book easy, medium, or hard for a learner.
 
     Args:
@@ -357,6 +358,7 @@ def infer_difficulty(text: str, language: str, model: str, api_key: str) -> tupl
         language: Language name used in the prompt.
         model: OpenAI model name.
         api_key: OpenAI API key.
+        action: What the call did, as recorded in ``charges.csv``.
 
     Returns:
         ``(difficulty, rationale)`` where difficulty is ``"easy"``,
@@ -388,7 +390,7 @@ def infer_difficulty(text: str, language: str, model: str, api_key: str) -> tupl
     result = request_json(OPENAI_URL, json.dumps(payload).encode(), {
         "Authorization": f"Bearer {api_key}", "Content-Type": "application/json",
     })
-    record_charge(result, model, "PDF import: rate difficulty", language)
+    record_charge(result, model, action, language)
     parsed = json.loads(response_text(result))
     difficulty = str(parsed.get("difficulty", "")).lower()
     if difficulty not in {"easy", "medium", "hard"}:

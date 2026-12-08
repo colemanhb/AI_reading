@@ -16,7 +16,7 @@ Every call goes to the OpenAI API. Unless noted, chat calls use `CHAT_MODEL` fro
 | Book indexing (embeddings) | Embeds book passages for semantic search | The first time the reader agent searches a book (vectors are cached) | `book_search.py` | `text-embedding-3-small` | `search: index book for search` |
 | Search query (embeddings) | Embeds the reader agent's search query to find relevant passages | Each `search_book` tool call | `book_search.py` | `text-embedding-3-small` | `search: embed search query` |
 | PDF metadata detection | Identifies a PDF's title, author, and language from its opening text and metadata | Converting or uploading a PDF | `pdf_to_book_jsonl.py` | `gpt-4o-mini` (`--model`) | `PDF import: identify title, author, language` |
-| Difficulty estimate | Rates the book easy, medium, or hard from beginning, middle, and end samples | Converting or uploading a PDF | `pdf_to_book_jsonl.py` | `gpt-4o-mini` (`--model`) | `PDF import: rate difficulty` |
+| Difficulty estimate | Rates the book easy, medium, or hard from beginning, middle, and end samples | Converting or uploading a PDF, or downloading a Project Gutenberg book | `pdf_to_book_jsonl.py` (`infer_difficulty`), called by `gutenberg_to_jsonl.py` for Gutenberg books | `gpt-4o-mini` (`--model` for PDFs) | `PDF import: rate difficulty`, `Gutenberg import: rate difficulty` |
 | PDF translation | Translates a PDF's text into the target language, chunk by chunk | Running `translate_pdf.py` (a standalone tool, not part of the app) | `translate_pdf.py` | `gpt-4.1-mini` (`--model`) | `translate: translate text` |
 
 Not LLM-based: finding a word's dictionary form (`standard_forms.py`) uses spaCy, and scanned-PDF OCR uses OCR.space.
