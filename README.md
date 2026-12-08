@@ -4,7 +4,7 @@ This project is a language-learning reader that presents books a sentence at a t
 
 ## How the project uses LLMs
 
-Every call goes to the OpenAI API. Unless noted, chat calls use `CHAT_MODEL` from `openai_client.py` (`gpt-4.1-mini`, overridable with `OPENAI_CHAT_MODEL`). The "Charges label" column is the `action` value recorded in `charges.csv`.
+Every call goes to the OpenAI API. Unless noted, chat calls use `CHAT_MODEL` from `openai_client.py` (`gpt-5.6-luna`, overridable with `OPENAI_CHAT_MODEL`). The "Charges label" column is the `action` value recorded in `charges.csv`.
 
 | Use | What the model does | When it runs | Code | Model | Charges label |
 |---|---|---|---|---|---|
@@ -155,7 +155,7 @@ The code is split by job:
 
 ### Ebook reader chat
 
-The ebook reader's right sidebar answers questions about a tapped sentence or the book. Set `OPENAI_API_KEY` before launching it; the key stays on the local server and is not sent to the browser. Chat uses the OpenAI Responses API (`gpt-4.1-mini` by default), and paragraph retrieval uses `text-embedding-3-small`. Set `OPENAI_CHAT_MODEL` to use another Responses API model.
+The ebook reader's right sidebar answers questions about a tapped sentence or the book. Set `OPENAI_API_KEY` before launching it; the key stays on the local server and is not sent to the browser. Chat uses the OpenAI Responses API (`gpt-5.6-luna` by default), and paragraph retrieval uses `text-embedding-3-small`. Set `OPENAI_CHAT_MODEL` to use another Responses API model.
 
 ```bash
 export OPENAI_API_KEY="your-openai-api-key"

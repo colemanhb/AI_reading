@@ -429,8 +429,9 @@ def _model_same_sense(language: str, concept: str, meaning: str, question: str,
                 "language": language, "new_save": {"word": concept, "meaning": meaning, "learner_question": question},
                 "saved_items": described}, ensure_ascii=False)}],
             "text": structured_format("same_sense", SAME_SENSE_SCHEMA),
-            # A short list of integers needs few tokens.
-            "max_output_tokens": 100,
+            # The answer is a short list of integers; the extra room covers
+            # hidden reasoning tokens if the chat model is a reasoning model.
+            "max_output_tokens": 500,
         }, api_key, "study: compare word meanings", f"{language} word {concept!r}")
         ids = response_output_json(result, {"same_sense_ids"})["same_sense_ids"]
     except Exception as exc:  # a failed comparison falls back to exact matches

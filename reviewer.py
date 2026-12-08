@@ -102,8 +102,9 @@ def _review(instructions: str, state: dict, name: str, schema: dict, max_tokens:
         state: JSON-serializable description of what to review.
         name: Name for the structured-output format (required by the API).
         schema: Strict JSON schema the response must follow.
-        max_tokens: ``max_output_tokens`` for the call; kept small because
-            the answers are short.
+        max_tokens: ``max_output_tokens`` for the call. The answers are
+            short, but reasoning models count hidden reasoning tokens
+            against this limit too, so leave headroom.
         action: What the call does, for the charges report.
         details: Extra context for the charges report row.
 
@@ -156,9 +157,10 @@ def identify_part_of_speech(language: str, word: str, standard_form: str | None,
     state = {"target_language": language, "word_or_phrase": word, "proposed_standard_form": standard_form,
              "learner_question": question[:1500], "sentence_context": sentence_context[:2000]}
     try:
-        # 50 output tokens is ample for a one-field JSON object.
+        # The answer is one JSON field, but the limit also covers any hidden
+        # reasoning tokens a reasoning model spends first.
         choice = _review(PART_OF_SPEECH_INSTRUCTIONS, state, "part_of_speech",
-                         PART_OF_SPEECH_SCHEMA, 50, "review: identify part of speech",
+                         PART_OF_SPEECH_SCHEMA, 500, "review: identify part of speech",
                          f"{language} word {word!r}")["part_of_speech"]
     except Exception as exc:
         print(f"Part-of-speech classification failed: {exc}", file=sys.stderr)
@@ -215,8 +217,8 @@ def verify_mastery(language: str, concept_type: str, concept: str,
         "latest_user_input": current_input[:3000],
     }
     try:
-        # 300 tokens leaves room for the one-sentence explanation.
-        answer = _review(MASTERY_INSTRUCTIONS, state, "mastery_review", MASTERY_SCHEMA, 300,
+        # Room for the one-sentence explanation plus any hidden reasoning tokens.
+        answer = _review(MASTERY_INSTRUCTIONS, state, "mastery_review", MASTERY_SCHEMA, 1000,
                          "review: check mastery", f"{language} {concept_type} {concept!r}")
     except Exception as exc:
         return False, str(exc), False

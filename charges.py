@@ -41,6 +41,16 @@ CHAT_PRICES: dict[str, tuple[float, float, float]] = {
     "gpt-4.1-mini": (0.40, 0.10, 1.60),
     "gpt-4o": (2.50, 1.25, 10.00),
     "gpt-4o-mini": (0.15, 0.075, 0.60),
+    "gpt-5.6-luna": (0.20, 0.02, 1.20),
+    "gpt-5.6-terra": (2.00, 0.20, 12.00),
+    "gpt-5.6-sol": (5.00, 0.50, 30.00),
+    "gpt-6-luna": (0.10, 0.01, 0.50),
+    "gpt-6-sol": (2.00, 0.20, 10.00),
+    "gpt-6-astra": (10.00, 1.00, 50.00),
+    "gpt-6.1-terra": (1.00, 0.05, 5.00),
+    "gpt-6.1-sol": (2.00, 0.10, 10.00),
+    "gpt-6.2-sol": (2.00, 0.10, 10.00),
+    "gpt-6.2-astra": (8.00, 0.40, 40.00),
 }
 
 # Embedding models bill input tokens only: USD per 1 million tokens.

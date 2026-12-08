@@ -37,7 +37,7 @@ OPENAI_EMBEDDINGS_URL = "https://api.openai.com/v1/embeddings"
 
 # Chat model for all agents. Overridable via the OPENAI_CHAT_MODEL environment
 # variable so a different model can be tried without editing code.
-CHAT_MODEL = os.getenv("OPENAI_CHAT_MODEL", "gpt-4.1-mini")
+CHAT_MODEL = os.getenv("OPENAI_CHAT_MODEL", "gpt-5.6-luna")
 
 # Embedding model for semantic book search. Not configurable because cached
 # embedding indexes are only comparable when built with the same model.
