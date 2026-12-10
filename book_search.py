@@ -33,6 +33,43 @@ from openai_client import EMBEDDING_MODEL, OPENAI_EMBEDDINGS_URL, openai_json
 # re-indexed instead of returning stale vectors. Lives for the server process.
 _BOOK_INDEXES: dict[Path, tuple[int, int, list[dict]]] = {}
 
+# Longest passage, in characters, that book_paragraphs will emit. The
+# embedding model rejects any input over 8192 tokens, and PDF-converted books
+# can tag a whole page or chapter as one "paragraph" (30k+ characters).
+# 2000 characters is far below the token limit in any script and also keeps
+# search hits focused enough to quote back to the learner.
+MAX_PASSAGE_CHARS = 2000
+
+# Bump when passage splitting changes so cached sidecar indexes built with
+# the old splitting are rebuilt instead of reused.
+INDEX_VERSION = 2
+
+
+def _bounded_passages(meta: dict, sentences: list[str]) -> list[dict]:
+    """Join ``sentences`` into passages of at most MAX_PASSAGE_CHARS each.
+
+    Splits fall between sentences; a single sentence that is itself too long
+    (e.g. a PDF page with no detected sentence breaks) is cut into
+    fixed-size pieces. Every piece carries a copy of ``meta``.
+    """
+    pieces: list[str] = []
+    for sentence in sentences:
+        while len(sentence) > MAX_PASSAGE_CHARS:
+            pieces.append(sentence[:MAX_PASSAGE_CHARS])
+            sentence = sentence[MAX_PASSAGE_CHARS:]
+        pieces.append(sentence)
+    passages: list[dict] = []
+    current = ""
+    for piece in pieces:
+        if current and len(current) + 1 + len(piece) > MAX_PASSAGE_CHARS:
+            passages.append({**meta, "text": current})
+            current = piece
+        else:
+            current = f"{current} {piece}" if current else piece
+    if current:
+        passages.append({**meta, "text": current})
+    return passages
+
 
 def book_paragraphs(reader: SentenceReader) -> list[dict]:
     """Use source paragraph IDs, with bounded same-page groups for older books.
@@ -52,6 +89,9 @@ def book_paragraphs(reader: SentenceReader) -> list[dict]:
         ``page``, ``paragraph_index`` (an int, or ``"legacy-N"`` for grouped
         old-format passages) and ``text`` (the sentences joined by spaces).
         ``chapter``/``page`` come from the passage's first sentence.
+        Passages longer than MAX_PASSAGE_CHARS are split into several
+        consecutive passages sharing the same metadata, so no single
+        embedding input can exceed the model's token limit.
         Passages whose text is blank are dropped.
     """
     paragraphs: list[dict] = []
@@ -73,7 +113,7 @@ def book_paragraphs(reader: SentenceReader) -> list[dict]:
             # give focused search hits without real paragraph boundaries).
             if page_key != current_key or len(current_text) >= 4:
                 if current_text:
-                    paragraphs.append({**current_meta, "text": " ".join(current_text)})
+                    paragraphs.extend(_bounded_passages(current_meta, current_text))
                 legacy_group += 1
                 current_key = page_key
                 current_text, current_meta = [], {
@@ -86,7 +126,7 @@ def book_paragraphs(reader: SentenceReader) -> list[dict]:
             key = (sentence.get("chapter"), paragraph_id)
             if key != current_key:
                 if current_text:
-                    paragraphs.append({**current_meta, "text": " ".join(current_text)})
+                    paragraphs.extend(_bounded_passages(current_meta, current_text))
                 current_key = key
                 current_text, current_meta = [], {
                     "chapter": sentence.get("chapter"), "page": sentence.get("page"),
@@ -95,7 +135,7 @@ def book_paragraphs(reader: SentenceReader) -> list[dict]:
         current_text.append(str(sentence.get("text", "")))
     # Flush the final passage, which no later key change would trigger.
     if current_text:
-        paragraphs.append({**current_meta, "text": " ".join(current_text)})
+        paragraphs.extend(_bounded_passages(current_meta, current_text))
     return [item for item in paragraphs if item["text"].strip()]
 
 
@@ -145,7 +185,8 @@ def book_embedding_index(reader: SentenceReader, api_key: str) -> list[dict]:
             saved = json.loads(index_path.read_text(encoding="utf-8"))
             if (saved.get("source_mtime_ns") == stat.st_mtime_ns and
                     saved.get("source_size") == stat.st_size and
-                    saved.get("model") == EMBEDDING_MODEL):
+                    saved.get("model") == EMBEDDING_MODEL and
+                    saved.get("index_version") == INDEX_VERSION):
                 # Vectors from a different model live in a different space
                 # and can't be compared with new query vectors, hence the
                 # model check above.
@@ -176,7 +217,8 @@ def book_embedding_index(reader: SentenceReader, api_key: str) -> list[dict]:
     # and the file smaller.
     try:
         index_path.write_text(json.dumps({
-            "model": EMBEDDING_MODEL, "source_mtime_ns": stat.st_mtime_ns,
+            "model": EMBEDDING_MODEL, "index_version": INDEX_VERSION,
+            "source_mtime_ns": stat.st_mtime_ns,
             "source_size": stat.st_size, "passages": passages,
         }, ensure_ascii=False) + "\n", encoding="utf-8")
     except OSError:
